@@ -10,7 +10,7 @@ import sys
 from datetime import datetime, timedelta, timezone
 
 APP_NAME = "WuWaWidget"
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 
 
 # ---------------------------------------------------------------- 路径
@@ -98,6 +98,8 @@ DEFAULT_SETTINGS = {
     "remind": True,               # 到期提醒气泡
     "remind_days": 7,             # 剩几天开始提醒
     "sound": True,                # 进入红色报警时响一声
+    "auto_fetch": True,           # 定期从官网公告自动更新活动
+    "fetch_hours": 12,            # 自动更新间隔（小时）
     "avatar": "",                 # 提醒气泡旁的头像；空 = 自带头像，"none" = 不显示，其他 = PNG/GIF 路径
     "remind_lines": [             # 提醒台词，{n}=活动名，{l}=剩余时间
         "「{n}」只剩 {l} 了，别忘了哦！",

@@ -8,7 +8,9 @@
 import colorsys
 import ctypes
 import os
+import queue
 import sys
+import threading
 import time
 import tkinter as tk
 import winreg
@@ -141,7 +143,63 @@ class App:
         self.cv.bind("<Motion>", self.hover)
         self.cv.bind("<Leave>", lambda _e: self.root.after(150, self.hover_leave))
         self.root.bind_all("<MouseWheel>", self.wheel)
+        self.fetch_q, self.fetching = queue.Queue(), False
         self.tick()
+        self.root.after(8000, self.auto_fetch)
+
+    # ------------------------------------------------ 从官网自动更新
+    def auto_fetch(self):
+        if self.set.get("auto_fetch", True):
+            last = float(self.state.get("last_fetch", 0))
+            if time.time() - last >= float(self.set.get("fetch_hours", 12)) * 3600:
+                self.fetch_now(quiet=True)
+        self.root.after(10 * 60 * 1000, self.auto_fetch)
+
+    def fetch_now(self, quiet=False):
+        if self.fetching:
+            return
+        self.fetching = True
+
+        def work():
+            try:
+                import wuwa_fetch
+                r = wuwa_fetch.fetch_and_update(self.P["events"])
+            except Exception as ex:
+                r = {"ok": False, "error": f"访问官网失败：{ex}"}
+            self.fetch_q.put((r, quiet))
+
+        threading.Thread(target=work, daemon=True).start()
+        if not quiet:
+            self.toast("正在从官网更新…")
+
+    def poll_fetch(self):
+        try:
+            r, quiet = self.fetch_q.get_nowait()
+        except queue.Empty:
+            return
+        self.fetching = False
+        if r.get("ok"):
+            self.state["last_fetch"] = time.time()
+            self.save_state()
+            ch = r.get("changes") or []
+            if ch:
+                self.toast("官网更新：" + "；".join(ch[:4]) + (f" 等 {len(ch)} 项" if len(ch) > 4 else ""), 9000)
+            elif not quiet:
+                self.toast(f"已是最新（{r['article']['title']}）")
+        elif not quiet:
+            self.toast(r.get("error", "更新失败"), 6000)
+
+    def toast(self, msg, ms=4000):
+        T, S = self.T, self.S
+        t = tk.Toplevel(self.root)
+        t.overrideredirect(True)
+        t.attributes("-topmost", True)
+        t.configure(bg=T["ACC"])
+        tk.Label(t, text=msg, bg=T["BUBBLE"], fg=T["FG"], font=self.F(10, "normal", UI_FONT), padx=int(14 * S),
+                 pady=int(8 * S), wraplength=int(360 * S), justify="left").pack(padx=1, pady=1)
+        t.update_idletasks()
+        t.geometry(f"+{self.cv.winfo_rootx()}+{max(0, self.cv.winfo_rooty() - t.winfo_reqheight() - int(6 * S))}")
+        t.after(ms, t.destroy)
 
     # ------------------------------------------------ 配置
     def reload(self):
@@ -283,6 +341,7 @@ class App:
             m.add_command(label=("取消完成" if done else "标记本期已完成") + f"：{row['name']}",
                           command=lambda: self.toggle_done(row["key"]))
             m.add_separator()
+        m.add_command(label="从官网更新活动", command=self.fetch_now)
         m.add_command(label="设置…", command=self.open_settings)
         m.add_command(label="编辑活动数据", command=lambda: os.startfile(self.P["events"]))
         m.add_command(label="打开数据文件夹", command=lambda: os.startfile(self.P["dir"]))
@@ -472,6 +531,19 @@ class App:
 
         for t, cmd in (("选择图片…", av_pick), ("恢复默认", lambda: av("")), ("不显示", lambda: av("none"))):
             tk.Button(row, text=t, command=cmd, font=font, relief="groove", bg=bg, fg=fg).pack(side="left", padx=4)
+
+        # 数据
+        section("活动数据")
+        row = tk.Frame(body, bg=bg)
+        row.pack(fill="x")
+        check("自动从官网公告更新，每", "auto_fetch", row)
+        hrs_v = tk.IntVar(value=int(self.set.get("fetch_hours", 12)))
+        tk.Spinbox(row, from_=1, to=168, width=4, textvariable=hrs_v, font=font,
+                   command=lambda: (self.set.__setitem__("fetch_hours", hrs_v.get()), changed())).pack(side="left", padx=4)
+        tk.Label(row, text="小时", bg=bg, fg=fg, font=font).pack(side="left")
+        tk.Button(row, text="立即更新", command=self.fetch_now, font=font, relief="groove", bg=bg, fg=fg).pack(side="left", padx=8)
+        tk.Label(body, text="自动更新版本、活动时间和卡池；星声奖励公告里没有，可以自己填或交给 AI。", bg=bg,
+                 fg="#8a7a74", font=(UI_FONT, 8), anchor="w").pack(fill="x")
 
         # 系统
         section("系统")
@@ -759,6 +831,7 @@ class App:
                 winsound.MessageBeep(winsound.MB_ICONEXCLAMATION)
 
     def tick(self):
+        self.poll_fetch()
         if self.reload():
             self.apply_look()
         self.blink = not self.blink

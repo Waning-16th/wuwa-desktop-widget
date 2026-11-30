@@ -13,6 +13,7 @@
   wuwactl prune --days 3               删除已结束超过 3 天的一次性活动
   wuwactl set-version --name 3.9 --title "xxx" --start 2026-12-22T11:00+08:00 --end 2027-02-01T04:00+08:00
   wuwactl done sola2 / undone sola2    标记 / 取消「本期已完成」
+  wuwactl fetch [--dry-run]            从官网「版本内容说明」自动更新版本、活动、卡池（不覆盖已填的奖励）
   wuwactl validate                     校验 events.json
   wuwactl settings                     看设置；wuwactl settings accent "#D97757" 改设置
   wuwactl paths                        数据文件在哪
@@ -189,6 +190,15 @@ def main(argv):
             state["done"].pop(k, None)
         core.save_json(P["state"], state)
         out({"ok": True, cmd: k})
+    elif cmd == "fetch":
+        import wuwa_fetch
+        try:
+            r = wuwa_fetch.fetch_and_update(P["events"], dry_run="--dry-run" in rest)
+        except Exception as ex:
+            fail(f"访问官网失败：{ex}")
+        out(r)
+        if not r.get("ok"):
+            sys.exit(2)
     elif cmd == "settings":
         s = core.load_settings(P["settings"])
         if len(rest) >= 2:

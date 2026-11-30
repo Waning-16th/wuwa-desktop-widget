@@ -1,7 +1,8 @@
 # AGENTS.md —— 给 AI 助手的交接文档
 
 这份文档写给帮用户维护「鸣潮桌面挂件」数据的 AI 助手（Claude Code、Codex、Cursor、DeepSeek 等都行）。
-挂件只负责**显示**；活动、卡池、版本时间这些数据要靠人或 AI 定期更新。你的工作就是把最新信息写进数据文件。
+挂件**自己会定期读取官网公告**（`wuwactl fetch` 也是同一套逻辑），自动更新版本主轴、活动起止时间和卡池。
+公告里**没有**的信息才需要你来补：各活动给多少星声、下半卡池阵容、前瞻和兑换码、公告以外的临时活动。
 
 ---
 
@@ -33,6 +34,7 @@ wuwactl remove <id> [<id> ...]              删除
 wuwactl prune --days 3                      删掉已结束超过 3 天的一次性活动
 wuwactl set-version --name 3.9 --title 版本名 --start <ISO> --end <ISO>
 wuwactl done <id> / undone <id>             标记 / 取消「本期已完成」
+wuwactl fetch [--dry-run]                   从官网「版本内容说明」自动更新（不覆盖已填的 rewards / note）
 wuwactl validate                            校验 events.json
 wuwactl settings [<键> <值>]                 看 / 改设置（值按 JSON 解析，如 '"#D97757"'、1.2、true）
 wuwactl schema                              打印字段说明
@@ -65,6 +67,7 @@ wuwactl schema                              打印字段说明
 ```
 
 约定：
+- `source: "official"` 的条目是 `fetch` 自动生成的，结束 3 天后会被自动清理；你手动加的条目不会被它删。
 - `id` 用英文或数字，在整个文件里唯一。新版本的活动换新 id，不要沿用上个版本的。
 - `rewards` 建议**只写星声**（大多数玩家只关心这个），例如 `"1200 星声"`。不知道就写 `"星声：待确认"`。
 - 推算出来、还没核实的信息，在 `note` 里写清楚「推算」或「据前瞻，以游戏内为准」。
@@ -87,7 +90,7 @@ wuwactl schema                              打印字段说明
 
 | 频率 | 做什么 |
 |---|---|
-| 每 3 天 | 看官网文章列表有没有新公告。有新活动 / 卡池 / 版本就 `upsert`；有前瞻就整理摘要和兑换码给用户；最后 `prune --days 3` |
+| 每 3 天 | 先跑 `wuwactl fetch`（挂件开着的话它自己也会跑）。然后补公告里没有的：下半卡池阵容、前瞻摘要、兑换码 |
 | 每周一次 | 用户不在电脑前、游戏也没开的时候，进游戏核对活动结束时间和星声，修正数据 |
 | 新版本当天 | `set-version` 换主轴；上下半卡池各加一条 `kind: pool` |
 
@@ -108,6 +111,7 @@ wuwactl schema                              打印字段说明
 src/wuwa_core.py      数据目录、JSON 读写、时间计算、校验（挂件和 CLI 共用）
 src/wuwa_widget.pyw   挂件本体（tkinter，贴到桌面图标层）
 src/wuwactl.py        命令行接口
+src/wuwa_fetch.py     官网公告解析（版本内容说明 → events.json）
 src/default_events.json  第一次运行时复制到数据目录的示例数据
 build.ps1             用 PyInstaller 打 exe，再用 Inno Setup 打 setup.exe
 installer/wuwa_widget.iss  安装程序脚本
